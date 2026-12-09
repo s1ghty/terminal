@@ -1,0 +1,4 @@
+*.o
+*.ppu
+/terminal
+.DS_Store

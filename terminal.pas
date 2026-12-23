@@ -109,10 +109,22 @@ begin
     writeln('Directory does not exist.');
 end;
 
+procedure PrintSorted(ListName: TStringList; const Prefix: string);
+var
+  i: integer;
+begin
+  ListName.Sort;
+  for i := 0 to ListName.Count - 1 do
+    writeln(Prefix, ListName[i]);
+  ListName.Free;
+end;
+
 procedure CmdLs(const Path: string);
 var
   FullPath: string;
   FileInfo: TSearchRec;
+  FileList: TstringList;
+  DirList: TstringList;
 begin
     FullPath := Path;
     if Path = '' then
@@ -123,19 +135,27 @@ begin
         exit;
     end;
 
+    FileList := TStringList.Create;
+    DirList := TStringList.Create;
+
     if FindFirst(FullPath + '/*', faAnyFile, FileInfo) = 0 then
     begin
         repeat
           if (FileInfo.Name <> '.') and (FileInfo.Name <> '..') then
           begin
             if (FileInfo.Attr and faDirectory) <> 0 then
-              writeln('[DIR] ', FileInfo.Name)
+              DirList.Add(FileInfo.Name)
             else
-              writeln('      ', FileInfo.Name);
+              FileList.Add(FileInfo.Name)
           end;
         until FindNext(FileInfo) <> 0;
         FindClose(FileInfo);
     end;
+
+    PrintSorted(DirList, '[DIR] ');
+    PrintSorted(FileList, '      ');
+    DirList.Free;
+    FileList.Free;
 end;
 
 procedure CmdCopy(const Source, Destination: string);
@@ -313,7 +333,15 @@ procedure CmdRmRecursive(const DirName: string);
 var
   Files: TSearchRec;
   FullName: string;
+  Target: RawByteString;
 begin
+
+  if FileGetSymLinkTarget(DirName, Target) then
+  begin
+    DeleteFile(DirName);
+    exit;
+  end;
+
   if not DirectoryExists(DirName) then
   begin
     writeln('Directory does not exist.');
@@ -390,6 +418,14 @@ begin
   end;
 
   writeln('File or directory not found: ', Args[0]);
+end;
+
+procedure CmdHistory();
+var
+  i: integer;
+begin
+  for i := 1 to HistoryCount do
+    writeln(CommandHistory[i]);
 end;
 
 function JoinStrings(const List: TStringList; const Delimiter: string): string;
@@ -558,6 +594,7 @@ begin
     'rm': CmdRmCommand(Args);
     'cp': if Args.Count > 1 then CmdCopy(Args[0], Args[1]) else writeln('Usage: cp <SOURCE> <DESTINATION>');
     'mv': if Args.Count > 1 then CmdMoveFile(Args[0], Args[1]) else writeln('Usage: mv <SOURCE> <DESTINATION>');
+    'history': CmdHistory();
     'vim':
     begin
       VimPath := FindOnPath('vim');

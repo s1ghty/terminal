@@ -1,5 +1,5 @@
 program terminal;
-{$mode objfpc}
+{$mode objfpc} {$H+}
 
 uses
     crt, SysUtils, Classes, Process;
@@ -116,7 +116,6 @@ begin
   ListName.Sort;
   for i := 0 to ListName.Count - 1 do
     writeln(Prefix, ListName[i]);
-  ListName.Free;
 end;
 
 procedure CmdLs(const Path: string);
@@ -160,33 +159,50 @@ end;
 
 procedure CmdCopy(const Source, Destination: string);
 var
-  SL: TStringList;
+  Src, Dst: TFileStream;
 begin
   if not FileExists(Source) then
   begin
     writeln('File not found: ', Source);
     exit;
   end;
-  SL := TStringList.Create;
+
+  if ExpandFileName(Source) = ExpandFileName(Destination) then
+  begin
+    writeln('Source and destination are the same file.');
+    exit;
+  end;
+
+  Src := TFileStream.Create(Source, fmOpenRead);
   try
-    SL.LoadFromFile(Source);
-    SL.SaveToFile(Destination);
-    writeln('Copied to ', Destination);
+    Dst := TFileStream.Create(Destination, fmCreate);
+    try
+      Dst.CopyFrom(Src, 0);
+      writeln('Copied to ', Destination);
+    finally
+      Dst.Free;
+    end;
   finally
-    SL.Free;
+    Src.Free;
   end;
 end;
 
 procedure CmdMoveFile(const Source, Destination: string);
+var
+  Target: string;
 begin
   if not FileExists(Source) then
     begin
       writeln('File not found: ', Source);
       exit;
     end;
-  CmdCopy(Source, Destination);
-  DeleteFile(Source);
-  writeln('Moved to ', Destination);
+    Target := Destination;
+    if DirectoryExists(Target) then
+      Target := IncludeTrailingPathDelimiter(Target) + ExtractFileName(Source);
+    if RenameFile(Source, Target) then
+      writeln('Moved to ', Target)
+    else
+      writeln('Failed to move file.');
 end;
 
 procedure CmdCat(const FileName: string);
@@ -708,6 +724,47 @@ var
     RedrawLine;
   end;
 
+  procedure TabComplete;
+  var
+    Start, i: integer;
+    Prefix, Rest, Common: string;
+    Info: TSearchRec;
+    Matches: TStringList;
+  begin
+    Start := CursorPos;
+    while (Start > 0) and (UserInput[Start] <> ' ') do
+      Dec(Start);
+    Prefix := Copy(UserInput, Start + 1, CursorPos - Start);
+    if Prefix = '' then exit;
+
+    Matches := TStringList.Create;
+
+    if FindFirst(Prefix + '*', faAnyFile, Info) = 0 then
+    begin
+      repeat
+        if (Info.Name <> '.') and (Info.Name <> '..') then
+          Matches.Add(Info.Name);
+      until FindNext(Info) <> 0;
+      FindClose(Info);
+    end;
+
+
+    if Matches.Count > 0 then
+    begin
+      Common := Matches[0];
+      for i := 1 to Matches.Count - 1 do
+        while Copy(Matches[i], 1, Length(Common)) <> Common do
+          Delete(Common, Length(Common), 1);
+
+      Rest := Copy(Common, Length(Prefix) + 1, Length(Common));
+      Insert(Rest, UserInput, CursorPos + 1);
+      CursorPos := CursorPos + Length(Rest);
+      RedrawLine;
+    end;
+
+    Matches.Free;
+  end;
+
 begin
   UserInput := '';
   CursorPos := 0;
@@ -718,6 +775,10 @@ begin
     Key := ReadKey;
 
     case Key of
+
+      #9: TabComplete;
+
+
       #13:
       begin
         writeln;
@@ -820,6 +881,10 @@ begin
       break;
 
     AddToHistory(UserInput);
-    ExecuteLine(UserInput);
+    try
+      ExecuteLine(UserInput);
+    except
+      on E: Exception do writeln('Error: ', E.Message);
+    end;
   until false;
 end.
